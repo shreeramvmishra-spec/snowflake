@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Snowflake — Running Tracker</title>
+  <meta name="theme-color" content="#0f172a"/>
+  <link rel="manifest" href="manifest.json" />
+  <style>
+    :root{--bg:#0b1220;--card:#0f172a;--muted:#9aa4b2;--accent:#60a5fa;--btn:#1f2937;}
+    html,body{height:100%;margin:0;font-family:system-ui;background:#071021;color:#e6eef8;}
+    .wrap{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;}
+    .card{width:100%;max-width:420px;background:#0f172a;border-radius:16px;padding:20px;}
+    header{display:flex;justify-content:space-between;align-items:center;}
+    h1{margin:0;font-size:20px;display:flex;gap:8px;align-items:center;}
+    .small{color:var(--muted);font-size:12px;}
+    .bigtime{font-weight:700;font-size:56px;text-align:center;margin-top:18px;}
+    .stats{display:flex;justify-content:space-around;margin-top:6px;color:var(--muted);font-size:15px;}
+    .controls{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:18px;}
+    button{padding:12px 10px;border-radius:12px;border:0;font-weight:600;background:var(--btn);color:#e6eef8;}
+    button.primary{background:var(--accent);color:#021023;}
+    button.danger{background:#dc2626;}
+    .note{margin-top:12px;font-size:12px;color:var(--muted);}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <header>
+        <h1>❄️ Snowflake</h1>
+        <div class="small">Simple run tracker</div>
+      </header>
+
+      <div class="bigtime" id="time">0:00</div>
+      <div class="stats">
+        <div><div style="font-size:13px;color:var(--muted)">Distance</div><div id="distance">0 m</div></div>
+        <div><div style="font-size:13px;color:var(--muted)">Pace</div><div id="pace">--</div></div>
+      </div>
+
+      <div class="controls">
+        <button id="start" class="primary">Start</button>
+        <button id="pause" style="display:none">Pause</button>
+        <button id="resume" style="display:none">Resume</button>
+        <button id="stop" style="display:none" class="danger">Stop</button>
+        <button id="reset">Reset</button>
+      </div>
+
+      <div class="note">Allow location for distance tracking.</div>
+    </div>
+  </div>
+
+<script>
+let running=false, paused=false;
+let watchId=null;
+let startTime=0, elapsed=0;
+let distance=0;
+let lastPos=null;
+let timer=null;
+
+function haversine(a,b){
+  const R=6371000;
+  const toRad=d=>d*Math.PI/180;
+  const dLat=toRad(b.lat-a.lat), dLon=toRad(b.lon-a.lon);
+  const lat1=toRad(a.lat), lat2=toRad(b.lat);
+  const A=Math.sin(dLat/2)**2 + Math.sin(dLon/2)**2 * Math.cos(lat1)*Math.cos(lat2);
+  return R*2*Math.atan2(Math.sqrt(A),Math.sqrt(1-A));
+}
+
+function fmt(ms){
+  const s=Math.floor(ms/1000);
+  const m=Math.floor(s/60);
+  const r=s%60;
+  return `${m}:${String(r).padStart(2,'0')}`;
+}
+
+function update(){
+  document.getElementById('time').textContent=fmt(elapsed);
+  document.getElementById('distance').textContent = distance>=1000 ? (distance/1000).toFixed(2)+' km' : Math.round(distance)+' m';
+  document.getElementById('pace').textContent = distance<10 ? '--' : Math.floor((elapsed/1000)/60/(distance/1000)) + ':' + String(Math.floor(((elapsed/1000)/60/(distance/1000))%1*60)).padStart(2,'0') + ' /km';
+}
+
+document.getElementById('start').onclick=()=>{
+  running=true; startTime=Date.now(); elapsed=0; distance=0; lastPos=null;
+  timer=setInterval(()=>{ elapsed = Date.now()-startTime; update(); },200);
+  if(navigator.geolocation){
+    watchId=navigator.geolocation.watchPosition(p=>{
+      const pos={lat:p.coords.latitude, lon:p.coords.longitude};
+      if(lastPos) distance += haversine(lastPos,pos);
+      lastPos=pos;
+    }, err=>console.warn(err), {enableHighAccuracy:true, maximumAge:1000, timeout:8000});
+  } else alert('Geolocation not supported.');
+  document.getElementById('start').style.display='none';
+  document.getElementById('pause').style.display='inline-block';
+  document.getElementById('stop').style.display='inline-block';
+};
+
+document.getElementById('pause').onclick=()=>{
+  clearInterval(timer); timer=null;
+  if(watchId) navigator.geolocation.clearWatch(watchId);
+  document.getElementById('pause').style.display='none';
+  document.getElementById('resume').style.display='inline-block';
+};
+
+document.getElementById('resume').onclick=()=>{
+  startTime = Date.now()-elapsed;
+  timer=setInterval(()=>{ elapsed = Date.now()-startTime; update(); },200);
+  if(navigator.geolocation) watchId=navigator.geolocation.watchPosition(p=>{
+    const pos={lat:p.coords.latitude, lon:p.coords.longitude};
+    if(lastPos) distance += haversine(lastPos,pos);
+    lastPos=pos;
+  }, err=>console.warn(err), {enableHighAccuracy:true, maximumAge:1000, timeout:8000});
+  document.getElementById('resume').style.display='none';
+  document.getElementById('pause').style.display='inline-block';
+};
+
+document.getElementById('stop').onclick=()=>{
+  clearInterval(timer); timer=null;
+  if(watchId) navigator.geolocation.clearWatch(watchId);
+  document.getElementById('pause').style.display='none';
+  document.getElementById('resume').style.display='none';
+  document.getElementById('start').style.display='inline-block';
+};
+
+document.getElementById('reset').onclick=()=>location.reload();
+</script>
+</body>
+</html>
